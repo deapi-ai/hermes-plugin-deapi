@@ -1,7 +1,8 @@
 name: tests
 
 # Unit tests, lint and Hermes's own catalog check (`hermes plugins validate`) against the
-# current Hermes Agent main, on every push and pull request and once a week.
+# current Hermes Agent main and the oldest supported release, on every push and pull request
+# and once a week.
 on:
   push:
   pull_request:
@@ -15,6 +16,10 @@ jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        hermes-ref: [main, v0.22.0]
     steps:
       - uses: actions/checkout@v5
         with:
@@ -23,6 +28,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           repository: NousResearch/hermes-agent
+          ref: ${{ matrix.hermes-ref }}
           path: hermes-agent
           persist-credentials: false
       - uses: actions/setup-python@v6
@@ -43,3 +49,5 @@ jobs:
         run: ../hermes-agent/.venv/bin/ruff check .
       - name: Hermes catalog validation
         run: hermes-agent/.venv/bin/hermes plugins validate plugin --install-deps
+      - name: Hermes catalog validation (deapi-provider)
+        run: hermes-agent/.venv/bin/hermes plugins validate plugin/deapi-provider --install-deps

@@ -21,6 +21,10 @@ Every deAPI generation is an asynchronous job: the plugin submits it, polls
 `$HERMES_HOME/cache/generated/` with Hermes's own helpers (result URLs expire), speech to the
 file Hermes asks for. A transcript comes back inside the job.
 
+deAPI's chat models (DeepSeek, Qwen, Kimi, GLM, Seed, GPT-6 Luna, Hunyuan) are a separate plugin
+in this repository, [`deapi-provider`](deapi-provider/README.md): a Hermes model provider on
+deAPI's OpenAI-compatible API (installation below and in its README).
+
 ## Install
 
 > Upgrading from 0.2? The old `deapi-image` and `deapi-video` plugins are now one plugin,
@@ -28,10 +32,14 @@ file Hermes asks for. A transcript comes back inside the job.
 > `hermes plugins remove deapi-video`.
 
 ```bash
-hermes plugins install deapi        # from the plugin catalog
-# or: hermes plugins install deapi-ai/hermes-plugin-deapi
-hermes plugins enable deapi
+hermes plugins install deapi --enable
 ```
+
+Hermes 0.22.0 to 0.23.0 cannot read the current online catalog (it outgrew their size limit) and
+only know the entries they shipped with. If the installer says `deapi` is not in the catalog,
+install from GitHub: `hermes plugins install deapi-ai/hermes-plugin-deapi --enable`. The chat
+plugin installs the same way: `hermes plugins install deapi-provider --enable`, or
+`hermes plugins install "https://github.com/deapi-ai/hermes-plugin-deapi#deapi-provider" --enable`.
 
 Create an API key at [app.deapi.ai/settings/api-keys](https://app.deapi.ai/settings/api-keys) and give it to Hermes as
 `DEAPI_API_KEY` (the install prompt asks for it, or add it to the `.env` of your Hermes home).
@@ -221,10 +229,12 @@ layer; nothing touches the network.
 HERMES_AGENT_DIR=/path/to/hermes-agent python -m pytest
 ruff check .
 hermes plugins validate . --install-deps
+hermes plugins validate deapi-provider --install-deps
 ```
 
-CI (`.github/workflows/tests.yml`) runs the same three steps against the current Hermes Agent
-`main` on every push and pull request, and weekly. Security reports: see `SECURITY.md`.
+CI (`.github/workflows/tests.yml`) runs the same steps against the current Hermes Agent
+`main` and against `v0.22.0`, the oldest supported release, on every push and pull request, and
+weekly. Security reports: see `SECURITY.md`.
 
 ## License
 

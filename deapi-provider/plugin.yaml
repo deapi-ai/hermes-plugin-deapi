@@ -1,0 +1,12 @@
+name: deapi-provider
+version: 1.0.0
+description: "deAPI as a Hermes model provider: open-source chat models (DeepSeek, Qwen, Kimi, GLM, Seed, GPT-6 Luna, Hunyuan) on deAPI's OpenAI-compatible API, with per-model reasoning levels and the cost deAPI charged for each answer."
+author: deAPI
+kind: model-provider
+license: MIT
+requires_hermes: ">=0.22.0"
+requires_env:
+  - name: DEAPI_API_KEY
+    description: "deAPI API key"
+    url: "https://app.deapi.ai/settings/api-keys"
+    secret: true

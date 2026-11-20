@@ -1,5 +1,23 @@
 # Changelog
 
+## deapi-provider 1.0.0
+
+New plugin in `deapi-provider/`, listed separately from `deapi`: deAPI as a Hermes model provider
+(`hermes model` → deAPI, or `--provider deapi`).
+
+- The 13 chat models on deAPI's OpenAI-compatible API (`https://oai.deapi.ai/v1`); image, speech
+  and transcription models from the same model list stay out of the picker.
+- Context window, tool support, reasoning and image input declared per model.
+- `reasoning_effort` sent at the top level and clamped to each model's levels, never down to
+  `none` while reasoning is on (`glm-5.3`: `low`/`high`/`max`; `gpt-6-luna`: no `minimal`), and the
+  effort step of `hermes model` offers each model's levels where Hermes supports it.
+- The cost of each answer is the amount deAPI charged (`usage.cost`), reported to Hermes as the
+  actual cost.
+- Same `DEAPI_API_KEY` as the `deapi` plugin; `DEAPI_OPENAI_BASE_URL` overrides the endpoint.
+  Requires Hermes Agent 0.22.0 or newer.
+
+The `deapi` plugin at the repository root is unchanged (0.4.0).
+
 ## 0.4.0
 
 - `text_to_speech` backend (`tts.provider: deapi`): speech with the preset voices of the key's
