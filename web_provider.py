@@ -11,7 +11,8 @@ selected.
 
 Web search is in limited availability; accounts without access get a 404, which comes back as a
 plain "not available for this account" error. Limits and prices are deAPI's: none is checked or
-quoted here, and deAPI's own refusal (422) is passed through.
+quoted here, and deAPI's own refusal (422) is passed through, except a refused result count, which
+is dropped for one more (uncharged) try.
 """
 
 from __future__ import annotations
@@ -101,7 +102,16 @@ class DeapiWebProvider(WebSearchProvider):
         if mode and mode.lower() in _MODES:
             body["mode"] = mode.lower()
         try:
-            answer = client.post_json(key, SEARCH_PATH, body, label="web search")
+            try:
+                answer = client.post_json(key, SEARCH_PATH, body, label="web search")
+            except client.DeapiError as exc:
+                # Hermes rounds the requested count up (10/20/50/100), which can pass deAPI's own cap.
+                # A refused call is not charged: ask once more for deAPI's default number of results.
+                if exc.status != 422 or "limit" not in exc.fields:
+                    raise
+                logger.info("deAPI web search refused limit=%s (%s); retrying once without limit", limit, exc)
+                without_limit = {k: v for k, v in body.items() if k != "limit"}
+                answer = client.post_json(key, SEARCH_PATH, without_limit, label="web search")
         except client.DeapiError as exc:
             return {"success": False, "error": _error_text(exc)}
         except Exception as exc:  # the dispatcher expects an envelope, never an exception

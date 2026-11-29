@@ -225,8 +225,10 @@ web:
 - Nothing is used until you select it: a `DEAPI_API_KEY` set for the other backends does not make
   deAPI your web backend.
 - Web search is in limited availability; accounts without access get a 404, reported as "not
-  available for this account". deAPI's own limits apply (for example to the number of results)
-  and its refusal is passed through.
+  available for this account". deAPI's own limits apply and its refusals are passed through,
+  with one exception: Hermes rounds the number of results it asks for up (10, 20, 50, 100), so
+  when deAPI refuses that number the search is sent once more without it and deAPI returns its
+  default number of results. A refused call is not charged.
 
 ## Errors
 

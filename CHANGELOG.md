@@ -9,8 +9,9 @@
   read keeps its `status` and `reason` (such as `fetch_failed`) in the error, and is not charged.
   Used only when selected: the key alone does not make deAPI the web backend. Web search is in
   limited availability; accounts without access get a 404, reported as not available for the
-  account. Only a 429 is retried; a failed call (5xx) is reported with deAPI's own message and
-  code. `web.deapi.mode` picks `quick` or `balanced`.
+  account. Only a 429 is retried, and a search whose result count deAPI refuses (a 422 on
+  `limit`, not charged) is sent once more without it; a failed call (5xx) is reported with
+  deAPI's own message and code. `web.deapi.mode` picks `quick` or `balanced`.
 - Fast transcription for short voice messages (`stt.deapi.sync: true`, off by default): the
   speech-to-text backend first sends a recording to `POST /api/v2/audio/transcriptions/sync`
   (`FluidSpeechPro`, or `stt.deapi.sync_model`) and gets the text in the response, with no job to

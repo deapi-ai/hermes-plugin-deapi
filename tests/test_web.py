@@ -153,12 +153,36 @@ def test_no_access_is_a_limited_availability_message(http, provider, selected):
     assert all("not available for this account" in e["error"] for e in entries)
 
 
-def test_validation_errors_are_passed_through(http, provider, selected):
-    message = "The limit field must not be greater than 25."
-    http.add("POST", "/web/search", FakeResponse(422, {"message": message, "errors": {"limit": [message]}}))
+LIMIT_REFUSED = "The limit field must not be greater than 25."
+
+
+def test_a_refused_limit_is_retried_once_without_it(http, provider, selected, caplog):
+    http.add("POST", "/web/search",
+             FakeResponse(422, {"message": LIMIT_REFUSED, "errors": {"limit": [LIMIT_REFUSED]}}),
+             FakeResponse(200, SEARCH))
+    with caplog.at_level("INFO"):
+        result = provider.search("q", limit=50)
+    assert result["success"] is True and len(result["data"]["web"]) == 3
+    first, second = http.posts()
+    assert first["json"]["limit"] == 50
+    assert second["json"] == {"query": "q", "include": {"excerpts": True}}
+    assert "retrying once without limit" in caplog.text
+
+
+def test_the_limit_retry_happens_only_once(http, provider, selected):
+    refused = FakeResponse(422, {"message": LIMIT_REFUSED, "errors": {"limit": [LIMIT_REFUSED]}})
+    http.add("POST", "/web/search", refused, refused, FakeResponse(200, SEARCH))
     result = provider.search("q", limit=50)
+    assert result["success"] is False and LIMIT_REFUSED in result["error"]
+    assert len(http.posts()) == 2
+
+
+def test_other_validation_errors_are_passed_through(http, provider, selected):
+    message = "The query field must not be greater than 2000 characters."
+    http.add("POST", "/web/search", FakeResponse(422, {"message": message, "errors": {"query": [message]}}))
+    result = provider.search("q" * 3000, limit=50)
     assert result["success"] is False and message in result["error"]
-    assert len(http.posts()) == 1  # a refusal is not retried
+    assert len(http.posts()) == 1  # a refusal that is not about the limit is not retried
 
 
 def test_a_failed_call_is_reported_with_its_code_and_not_retried(http, provider, selected):
