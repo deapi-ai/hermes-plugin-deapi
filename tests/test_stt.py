@@ -53,10 +53,10 @@ def test_no_language_means_auto_detect(http, provider, voice_note):
         assert result["success"] and "lang" not in http.posts()[0]["data"] and "language" not in result
 
 
-def test_plain_text_result_from_whisper_v3(http, provider, voice_note):
+def test_plain_text_result_is_taken_as_is(http, provider, voice_note):
     ok_routes(http, final=job("done", result="Plain transcript.\n", result_url=None))
-    result = provider.transcribe(voice_note, model="WhisperLargeV3")
-    assert result["transcript"] == "Plain transcript." and result["model"] == "WhisperLargeV3"
+    result = provider.transcribe(voice_note)
+    assert result["transcript"] == "Plain transcript." and result["model"] == "WhisperLargeV3Ct2"
 
 
 def test_result_url_is_downloaded_when_not_inline(http, downloads, provider, voice_note):
@@ -76,9 +76,9 @@ def test_silence_is_an_empty_success(http, provider, voice_note):
 
 def test_config_model_and_foreign_model_note(http, provider, voice_note, config):
     ok_routes(http)
-    config({"stt": {"deapi": {"model": "WhisperLargeV3"}}})
-    assert provider.default_model() == "WhisperLargeV3"
-    assert provider.transcribe(voice_note)["model"] == "WhisperLargeV3"
+    config({"stt": {"deapi": {"model": "WhisperLargeV3Ct2"}}})
+    assert provider.default_model() == "WhisperLargeV3Ct2"
+    assert provider.transcribe(voice_note)["model"] == "WhisperLargeV3Ct2"
     http.calls.clear()
     # Hermes passes stt.deapi.model as ``model``; a model id from another provider falls back.
     config({"stt": {"deapi": {"model": "whisper-1"}}})
@@ -157,8 +157,8 @@ def test_unexpected_exceptions_never_escape(http, provider, voice_note, monkeypa
 def test_picker_rows(http, provider):
     http.add("GET", "/models", catalog_page())
     rows = provider.list_models()
-    assert [r["id"] for r in rows] == ["WhisperLargeV3", "WhisperLargeV3Ct2"]
-    assert "language hint" in rows[1]["strengths"] and "speaker labels" in rows[1]["strengths"]
+    assert [r["id"] for r in rows] == ["WhisperLargeV3Ct2"]
+    assert "language hint" in rows[0]["strengths"] and "speaker labels" in rows[0]["strengths"]
     assert provider.default_model() == "WhisperLargeV3Ct2"
     assert provider.streaming_capable is False
 

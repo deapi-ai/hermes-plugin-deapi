@@ -141,8 +141,7 @@ Streaming speech (sentence-by-sentence PCM) is not offered: deAPI returns a fini
 ## Transcription (speech-to-text)
 
 With `stt.provider: deapi`, Hermes sends voice messages and voice-mode recordings to deAPI and
-gets the text back. The default model is Whisper Large V3 CT2, which follows the language hint;
-Whisper Large V3 auto-detects the language and ignores the hint.
+gets the text back. The default model is Whisper Large V3 CT2, which follows the language hint.
 
 - **Language**: `stt.deapi.language`, else `stt.language` (`en`, `pl`, `en-US` → `en`). Without
   one, deAPI detects the language.

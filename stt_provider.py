@@ -3,8 +3,8 @@
 Hermes calls :meth:`DeapiTranscriptionProvider.transcribe` for voice messages and voice mode
 when ``stt.provider: deapi``, with ``stt.deapi.model`` and the language hint it knows
 (``stt.deapi.language`` → ``stt.language``). The default model is Whisper Large V3 CT2, which
-honors the language hint (Whisper Large V3 ignores it). The recording is uploaded once; the
-transcript comes back inline in the job (``return_result_in_response``).
+honors the language hint. The recording is uploaded once; the transcript comes back inline in
+the job (``return_result_in_response``).
 
 With ``stt.deapi.sync: true`` a recording first goes to fast transcription for short audio
 clips (``POST /api/v2/audio/transcriptions/sync``): no job, the text is in the response. Its
@@ -89,7 +89,7 @@ def normalize_language(value: Optional[str]) -> Optional[str]:
 
 def transcript_text(raw: Any) -> str:
     """The text of a transcription result: a JSON document with ``text`` (Whisper Large V3 CT2)
-    or plain text (Whisper Large V3)."""
+    or, from a model that returns one, plain text."""
     if isinstance(raw, dict):
         return str(raw.get("text") or "").strip()
     if not isinstance(raw, str):
@@ -132,7 +132,7 @@ class DeapiTranscriptionProvider(TranscriptionProvider):
     def get_setup_schema(self) -> dict[str, Any]:
         return {
             "name": "deAPI", "badge": "paid",
-            "tag": "Whisper Large V3 — live catalog from api.deapi.ai; speech-to-text",
+            "tag": "Whisper Large V3 CT2 — live catalog from api.deapi.ai; speech-to-text",
             "env_vars": [{"key": client.KEY_ENV, "prompt": "deAPI API key", "url": client.KEY_URL}],
         }
 

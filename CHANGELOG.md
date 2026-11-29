@@ -9,6 +9,8 @@
   it (a 404, or a 422 on `model`; synchronous transcription is in limited availability), falls
   back to the regular transcription with the same upload and a `note`. No access is remembered
   per key for an hour. The limits are deAPI's and are not checked or quoted by the plugin.
+- The README, comments and tests no longer name Whisper Large V3, which deAPI has retired; the
+  default transcription model stays Whisper Large V3 CT2.
 
 ## deapi-provider 1.0.0
 

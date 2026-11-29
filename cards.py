@@ -23,7 +23,7 @@ PREFERENCES: dict[str, tuple[str, ...]] = {
     "txt2video": (r"ltx2_5", r"ltx2", r"ltx"),
     "img2video": (r"ltx2_5", r"ltx2", r"ltx"),
     "txt2audio": (r"kokoro",),
-    # WhisperLargeV3 ignores the language hint; the CT2 build honors it.
+    # A CT2 Whisper build first: it honors the language hint.
     "audio_file2text": (r"whisper.*ct2", r"whisper"),
 }
 
