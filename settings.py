@@ -40,6 +40,14 @@ def configured_text(kind: str, name: str) -> Optional[str]:
     return value.strip() if isinstance(value, str) and value.strip() else None
 
 
+def configured_flag(kind: str, name: str) -> bool:
+    """``<kind>.deapi.<name>`` as a switch: ``true`` (YAML boolean, or "true"/"yes"/"on"/"1")."""
+    value = deapi_section(kind).get(name)
+    if isinstance(value, bool):
+        return value
+    return isinstance(value, str) and value.strip().lower() in ("true", "yes", "on", "1")
+
+
 def timeout_seconds(kind: str, fallback: float) -> float:
     """``<kind>.deapi.timeout`` in seconds, bounded to 30..3600; ``fallback`` when unset/invalid."""
     value = deapi_section(kind).get("timeout")

@@ -5,6 +5,12 @@ when ``stt.provider: deapi``, with ``stt.deapi.model`` and the language hint it 
 (``stt.deapi.language`` → ``stt.language``). The default model is Whisper Large V3 CT2, which
 honors the language hint (Whisper Large V3 ignores it). The recording is uploaded once; the
 transcript comes back inline in the job (``return_result_in_response``).
+
+With ``stt.deapi.sync: true`` a recording first goes to fast transcription for short audio
+clips (``POST /api/v2/audio/transcriptions/sync``): no job, the text is in the response. Its
+limits are deAPI's and may change, so none is checked here. When deAPI turns the recording
+down (too long or too large: a 422 on ``source_file``) or the account has no access to it (a
+404, or a 422 on ``model``), the same recording goes through the regular transcription above.
 """
 
 from __future__ import annotations
@@ -12,6 +18,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import threading
 from pathlib import Path
 from typing import Any, Optional
 
@@ -25,6 +32,11 @@ PROVIDER = "deapi"
 KIND = "stt"
 INFERENCE_TYPE = "audio_file2text"
 DEFAULT_TIMEOUT_S = 300.0
+SYNC_PATH = "/audio/transcriptions/sync"
+DEFAULT_SYNC_MODEL = "FluidSpeechPro"
+# After a 404 / 422 on ``model`` the account has no fast transcription: skip it for this long
+# instead of spending a request on every voice message.
+SYNC_UNAVAILABLE_TTL_S = 3600.0
 MAX_AUDIO_BYTES = 20 * 1024 * 1024  # deAPI's upload cap for audio files
 MAX_VIDEO_BYTES = 50 * 1024 * 1024  # and for video files
 MAX_TRANSCRIPT_BYTES = 10 * 1024 * 1024
@@ -36,6 +48,35 @@ CONTENT_TYPES = {
 }
 _VIDEO_EXTENSIONS = {".mp4"}
 _LANGUAGE = re.compile(r"^[a-z]{2,3}$")
+
+_sync_lock = threading.Lock()
+_sync_unavailable_until: dict[str, float] = {}
+
+
+def clear_sync_state() -> None:
+    with _sync_lock:
+        _sync_unavailable_until.clear()
+
+
+def _sync_available(key: str) -> bool:
+    with _sync_lock:
+        until = _sync_unavailable_until.get(client._fingerprint(key))
+    return until is None or client._clock() >= until
+
+
+def _mark_sync_unavailable(key: str) -> None:
+    with _sync_lock:
+        _sync_unavailable_until[client._fingerprint(key)] = client._clock() + SYNC_UNAVAILABLE_TTL_S
+
+
+def sync_fallback(exc: "client.DeapiError") -> Optional[str]:
+    """Why fast transcription's refusal sends the recording to regular transcription, or None when
+    it does not: ``"unavailable"`` (no access for this account) or ``"declined"`` (the recording)."""
+    if exc.status == 404 or (exc.status == 422 and "model" in exc.fields):
+        return "unavailable"
+    if exc.status == 422 and "source_file" in exc.fields:
+        return "declined"
+    return None
 
 
 def normalize_language(value: Optional[str]) -> Optional[str]:
@@ -154,6 +195,28 @@ class DeapiTranscriptionProvider(TranscriptionProvider):
             if size > cap:
                 return fail(f"The recording is larger than {cap // (1024 * 1024)} MB (deAPI's upload limit).",
                             "source_too_large")
+            with path.open("rb") as fh:
+                audio = fh.read(cap + 1)
+            files = [("source_file", (f"audio{suffix}", audio, CONTENT_TYPES[suffix]))]
+
+            sync_note = None
+            if settings.configured_flag(KIND, "sync") and _sync_available(key):
+                model_slug = settings.configured_text(KIND, "sync_model") or DEFAULT_SYNC_MODEL
+                try:
+                    return self._transcribe_sync(key, model_slug, files)
+                except client.DeapiError as exc:
+                    reason = sync_fallback(exc)
+                    if reason is None:
+                        raise
+                    if reason == "unavailable":
+                        _mark_sync_unavailable(key)
+                        sync_note = ("fast transcription is not available for this deAPI account; "
+                                     "used regular transcription")
+                    else:
+                        sync_note = (f"fast transcription did not take this recording ({exc}); "
+                                     "used regular transcription")
+                model_slug = ""
+
             try:
                 models = client.fetch_models(key)
             except client.DeapiError as exc:
@@ -173,9 +236,7 @@ class DeapiTranscriptionProvider(TranscriptionProvider):
             if lang:
                 fields["lang"] = lang
             # Hermes may pass a vocabulary ``prompt``; deAPI's transcription has no such field.
-            with path.open("rb") as fh:
-                audio = fh.read(cap + 1)
-            files = [("source_file", (f"audio{suffix}", audio, CONTENT_TYPES[suffix]))]
+            note = "; ".join(filter(None, [sync_note, note]))
             request_id = client.submit(key, "/audio/transcriptions", data=cards.as_form(fields), files=files)
             job = client.wait_for_job(key, request_id,
                                       timeout_s=settings.timeout_seconds(KIND, DEFAULT_TIMEOUT_S),
@@ -196,4 +257,24 @@ class DeapiTranscriptionProvider(TranscriptionProvider):
             result["language"] = lang
         if note:
             result["note"] = note
+        return result
+
+    @staticmethod
+    def _transcribe_sync(key: str, model_slug: str, files: list[Any]) -> dict[str, Any]:
+        """Fast transcription: one request, the transcript in the response. Raises DeapiError."""
+        data = client.post_sync(key, SYNC_PATH, data={"model": model_slug}, files=files,
+                                label="transcription")
+        text = data.get("transcription")
+        if not isinstance(text, str):
+            raise client.DeapiError("deAPI answered the transcription without a transcript.",
+                                    "invalid_response")
+        result: dict[str, Any] = {"success": True, "transcript": text.strip(), "provider": PROVIDER,
+                                  "model": model_slug}
+        if isinstance(data.get("request_id"), str):
+            result["request_id"] = data["request_id"]
+        price = data.get("price")
+        if isinstance(price, (int, float)) and not isinstance(price, bool):
+            result.update(cost_usd=float(price), cost_is_estimate=False)
+        if isinstance(data.get("language"), str) and data["language"]:
+            result["language"] = data["language"]
         return result

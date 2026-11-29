@@ -14,12 +14,13 @@ One plugin, four backends, all named `deapi`:
 | `video_generate` | text-to-video | `POST /api/v2/videos/generations` |
 | `video_generate` with `image_url` | image-to-video (the image is the first frame) | `POST /api/v2/videos/animations` |
 | `text_to_speech` (`tts.provider: deapi`) | speech with preset voices | `POST /api/v2/audio/speech` |
-| speech-to-text (`stt.provider: deapi`) | transcription of voice messages and voice mode | `POST /api/v2/audio/transcriptions` |
+| speech-to-text (`stt.provider: deapi`) | transcription of voice messages and voice mode | `POST /api/v2/audio/transcriptions` (fast transcription, opt-in: `POST /api/v2/audio/transcriptions/sync`) |
 
 Every deAPI generation is an asynchronous job: the plugin submits it, polls
 `GET /api/v2/jobs/{request_id}` until it is done, then saves the result: images and videos under
 `$HERMES_HOME/cache/generated/` with Hermes's own helpers (result URLs expire), speech to the
-file Hermes asks for. A transcript comes back inside the job.
+file Hermes asks for. A transcript comes back inside the job, or, with fast transcription
+switched on, in the response itself.
 
 deAPI's chat models (DeepSeek, Qwen, Kimi, GLM, Seed, GPT-6 Luna, Hunyuan) are a separate plugin
 in this repository, [`deapi-provider`](deapi-provider/README.md): a Hermes model provider on
@@ -157,7 +158,28 @@ stt:
     model: WhisperLargeV3Ct2  # optional (default)
     language: pl              # optional
     timeout: 300              # optional, seconds to wait for a job (default 300)
+    sync: true                # optional: fast transcription for short clips first (default off)
 ```
+
+### Fast transcription for short voice messages
+
+With `stt.deapi.sync: true`, each recording first goes to deAPI's fast transcription for short
+audio clips (currently up to 60 s; see the [deAPI docs](https://docs.deapi.ai)): one request,
+no job to wait for, the text in the response. It suits voice notes and spoken commands. The
+model (`FluidSpeechPro`, or `stt.deapi.sync_model`) detects the language itself, so the
+language hint is not used there.
+
+Anything fast transcription does not take falls back to the regular transcription above, with
+the same upload and a `note` saying why:
+
+- a recording deAPI turns down (too long or too large; deAPI's message states its current
+  limit). The next recording tries fast transcription again;
+- an account without access to it. Synchronous transcription is in limited availability;
+  accounts without access get a 404 or a 422 on `model`. The plugin then skips it for that key
+  for an hour.
+
+Other errors (balance, key, rate limit, a dropped connection) are reported as they are and not
+retried on the regular transcription, so a recording is never billed twice.
 
 Live dictation (`stt.streaming`) is not offered; recordings are transcribed as files.
 

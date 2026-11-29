@@ -1,8 +1,10 @@
 """deAPI HTTP layer: model catalog, job submission, job polling and result download on API v2.
 
-Every generation on deAPI is an asynchronous job: ``POST`` the task → ``request_id`` → poll
-``GET /jobs/{request_id}`` until ``done`` (``result_url``) or ``error``. Nothing here logs or
-returns the API key; error messages are built from response bodies, which never echo it.
+Almost every generation on deAPI is an asynchronous job: ``POST`` the task → ``request_id`` →
+poll ``GET /jobs/{request_id}`` until ``done`` (``result_url``) or ``error``. Synchronous
+transcription is the exception: its result is in the response to the ``POST`` (:func:`post_sync`).
+Nothing here logs or returns the API key; error messages are built from response bodies, which
+never echo it.
 """
 
 from __future__ import annotations
@@ -51,11 +53,12 @@ class DeapiError(Exception):
     """A failed deAPI call, carrying the ``error_type`` reported to the agent."""
 
     def __init__(self, message: str, error_type: str = "api_error", *, status: int = 0,
-                 request_id: Optional[str] = None) -> None:
+                 request_id: Optional[str] = None, fields: tuple[str, ...] = ()) -> None:
         super().__init__(message)
         self.error_type = error_type
         self.status = status
         self.request_id = request_id
+        self.fields = fields  # request fields a 422 names under ``errors``
 
 
 def api_key() -> str:
@@ -94,11 +97,13 @@ def error_from_response(resp: Any, request_id: Optional[str] = None) -> DeapiErr
     status = int(getattr(resp, "status_code", 0) or 0)
     body = _json(resp)
     message, code, details = "", "", ""
+    fields: tuple[str, ...] = ()
     if isinstance(body, dict):
         message = str(body.get("message") or "")
         code = str(body.get("code") or "")
         errors = body.get("errors")
         if isinstance(errors, dict):
+            fields = tuple(str(field) for field in errors)
             details = "; ".join(
                 f"{field}: {' '.join(map(str, value)) if isinstance(value, list) else value}"
                 for field, value in errors.items())
@@ -107,7 +112,7 @@ def error_from_response(resp: Any, request_id: Optional[str] = None) -> DeapiErr
         text = f"{text} ({details})"
 
     def err(msg: str, error_type: str) -> DeapiError:
-        return DeapiError(msg, error_type, status=status, request_id=request_id)
+        return DeapiError(msg, error_type, status=status, request_id=request_id, fields=fields)
 
     if status == 401 or code in _AUTH_CODES:
         return err(f"deAPI rejected the API key ({code or status}). Check {KEY_ENV}; keys are "
@@ -236,12 +241,13 @@ def fetch_models(key: str, *, force: bool = False) -> list[dict[str, Any]]:
 
 # --------------------------------------------------------------------------- jobs
 
-def submit(key: str, path: str, *, json_body: Optional[dict[str, Any]] = None,
-           data: Optional[dict[str, str]] = None, files: Optional[list[Any]] = None) -> str:
-    """POST a paid job and return its ``request_id``.
+def _post(key: str, path: str, *, json_body: Optional[dict[str, Any]] = None,
+          data: Optional[dict[str, str]] = None, files: Optional[list[Any]] = None,
+          label: str = "job") -> Any:
+    """POST a paid request and return its JSON body.
 
-    Only a 429 is retried: deAPI sends it before accepting a job. A 5xx or a connection
-    dropped after sending may mean the job was accepted, so it is reported, never resent.
+    Only a 429 is retried: deAPI sends it before accepting a request. A 5xx or a connection
+    dropped after sending may mean the request was accepted, so it is reported, never resent.
     """
     url = f"{API_BASE}{path}"
     for attempt in range(SUBMIT_429_RETRIES + 1):
@@ -253,12 +259,12 @@ def submit(key: str, path: str, *, json_body: Optional[dict[str, Any]] = None,
                 raise DeapiError("Could not connect to deAPI; nothing was submitted.",
                                  "connection_error") from None
             raise DeapiError(
-                "The connection to deAPI dropped while submitting; the job may have been accepted. "
+                f"The connection to deAPI dropped while submitting; the {label} may have been accepted. "
                 f"Check the dashboard at {DASHBOARD_URL} before retrying so it is not paid twice.",
                 "unknown_state") from None
         except requests.Timeout:
             raise DeapiError(
-                "deAPI did not answer the submit in time; the job may have been accepted. "
+                f"deAPI did not answer the submit in time; the {label} may have been accepted. "
                 f"Check the dashboard at {DASHBOARD_URL} before retrying so it is not paid twice.",
                 "unknown_state") from None
         if resp.status_code == 429 and attempt < SUBMIT_429_RETRIES:
@@ -269,18 +275,37 @@ def submit(key: str, path: str, *, json_body: Optional[dict[str, Any]] = None,
                 continue
         if resp.status_code >= 500:
             raise DeapiError(
-                f"deAPI returned {resp.status_code} while submitting; the job may have been accepted. "
+                f"deAPI returned {resp.status_code} while submitting; the {label} may have been accepted. "
                 f"Check the dashboard at {DASHBOARD_URL} before retrying.", "unknown_state",
                 status=resp.status_code)
         if resp.status_code >= 400:
             raise error_from_response(resp)
-        body = _json(resp)
-        data_block = body.get("data") if isinstance(body, dict) else None
-        request_id = data_block.get("request_id") if isinstance(data_block, dict) else None
-        if not isinstance(request_id, str) or not _REQUEST_ID.match(request_id):
-            raise DeapiError("deAPI accepted the request but returned no request_id.", "invalid_response")
-        return request_id
+        return _json(resp)
     raise DeapiError("deAPI kept rate limiting the request.", "rate_limited")  # pragma: no cover
+
+
+def submit(key: str, path: str, *, json_body: Optional[dict[str, Any]] = None,
+           data: Optional[dict[str, str]] = None, files: Optional[list[Any]] = None) -> str:
+    """POST a paid job and return its ``request_id`` (retries and errors as in :func:`_post`)."""
+    body = _post(key, path, json_body=json_body, data=data, files=files)
+    data_block = body.get("data") if isinstance(body, dict) else None
+    request_id = data_block.get("request_id") if isinstance(data_block, dict) else None
+    if not isinstance(request_id, str) or not _REQUEST_ID.match(request_id):
+        raise DeapiError("deAPI accepted the request but returned no request_id.", "invalid_response")
+    return request_id
+
+
+def post_sync(key: str, path: str, *, data: Optional[dict[str, str]] = None,
+              files: Optional[list[Any]] = None, label: str = "request") -> dict[str, Any]:
+    """POST a paid synchronous request and return its ``data`` block: the result itself, no job.
+
+    Retries and errors as in :func:`_post`.
+    """
+    body = _post(key, path, data=data, files=files, label=label)
+    data_block = body.get("data") if isinstance(body, dict) else None
+    if not isinstance(data_block, dict):
+        raise DeapiError(f"deAPI answered the {label} without a result.", "invalid_response")
+    return data_block
 
 
 def wait_for_job(key: str, request_id: str, *, timeout_s: float, initial_interval: float = 2.0,

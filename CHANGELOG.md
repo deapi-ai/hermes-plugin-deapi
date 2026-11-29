@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- Fast transcription for short voice messages (`stt.deapi.sync: true`, off by default): the
+  speech-to-text backend first sends a recording to `POST /api/v2/audio/transcriptions/sync`
+  (`FluidSpeechPro`, or `stt.deapi.sync_model`) and gets the text in the response, with no job to
+  poll. A recording deAPI turns down as too long or too large, or an account without access to
+  it (a 404, or a 422 on `model`; synchronous transcription is in limited availability), falls
+  back to the regular transcription with the same upload and a `note`. No access is remembered
+  per key for an hour. The limits are deAPI's and are not checked or quoted by the plugin.
+
 ## deapi-provider 1.0.0
 
 New plugin in `deapi-provider/`, listed separately from `deapi`: deAPI as a Hermes model provider
