@@ -41,6 +41,7 @@ image_provider = importlib.import_module(f"{PACKAGE}.image_provider")
 video_provider = importlib.import_module(f"{PACKAGE}.video_provider")
 speech_provider = importlib.import_module(f"{PACKAGE}.speech_provider")
 stt_provider = importlib.import_module(f"{PACKAGE}.stt_provider")
+web_provider = importlib.import_module(f"{PACKAGE}.web_provider")
 
 from samples import CATALOG  # noqa: E402
 
@@ -129,7 +130,7 @@ def http(monkeypatch) -> FakeHTTP:
 
 @pytest.fixture
 def config(monkeypatch) -> Callable[[dict], None]:
-    """Set the ``image_gen`` / ``video_gen`` / ``tts`` / ``stt`` sections of config.yaml for one test."""
+    """Set the ``image_gen`` / ``video_gen`` / ``tts`` / ``stt`` / ``web`` sections of config.yaml for one test."""
     def apply(sections: dict) -> None:
         monkeypatch.setattr(settings, "load_section", lambda kind: sections.get(kind, {}))
     return apply

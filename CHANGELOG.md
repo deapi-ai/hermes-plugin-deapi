@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- `web_search` and `web_extract` backend (`web.backend: deapi`, or `web.search_backend` /
+  `web.extract_backend`): web search on `POST /api/v2/web/search`, with each result's most
+  relevant passages as its description, and page text on `POST /api/v2/web/contents`. Both are
+  synchronous. Search results carry deAPI's `cost_usd` and `request_id`; a page deAPI could not
+  read keeps its `status` and `reason` (such as `fetch_failed`) in the error, and is not charged.
+  Used only when selected: the key alone does not make deAPI the web backend. Web search is in
+  limited availability; accounts without access get a 404, reported as not available for the
+  account. Only a 429 is retried; a failed call (5xx) is reported with deAPI's own message and
+  code. `web.deapi.mode` picks `quick` or `balanced`.
 - Fast transcription for short voice messages (`stt.deapi.sync: true`, off by default): the
   speech-to-text backend first sends a recording to `POST /api/v2/audio/transcriptions/sync`
   (`FluidSpeechPro`, or `stt.deapi.sync_model`) and gets the text in the response, with no job to

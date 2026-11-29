@@ -5,7 +5,7 @@ Image, video, speech and transcription backends for
 inference API for open models (FLUX.2 Klein, Z-Image, Qwen Image Edit, LTX-2.5, Kokoro, Whisper,
 …) plus partner-served ones.
 
-One plugin, four backends, all named `deapi`:
+One plugin, five backends, all named `deapi`:
 
 | Hermes tool | What it does | deAPI endpoint |
 |---|---|---|
@@ -14,6 +14,8 @@ One plugin, four backends, all named `deapi`:
 | `video_generate` | text-to-video | `POST /api/v2/videos/generations` |
 | `video_generate` with `image_url` | image-to-video (the image is the first frame) | `POST /api/v2/videos/animations` |
 | `text_to_speech` (`tts.provider: deapi`) | speech with preset voices | `POST /api/v2/audio/speech` |
+| `web_search` (`web.backend: deapi`) | web search | `POST /api/v2/web/search` |
+| `web_extract` (`web.backend: deapi`) | page contents | `POST /api/v2/web/contents` |
 | speech-to-text (`stt.provider: deapi`) | transcription of voice messages and voice mode | `POST /api/v2/audio/transcriptions` (fast transcription, opt-in: `POST /api/v2/audio/transcriptions/sync`) |
 
 Every deAPI generation is an asynchronous job: the plugin submits it, polls
@@ -200,6 +202,32 @@ defaults. The plugin derives every request from the selected model's card:
 Successful results include `request_id`, the size used, and `cost_usd` (with
 `cost_is_estimate`) as reported by deAPI for that job.
 
+## Web search and page contents
+
+With `web.backend: deapi` (or `web.search_backend` / `web.extract_backend` for one of the two),
+Hermes's `web_search` and `web_extract` go to deAPI. Both are synchronous: the results are in
+the response, with no job to wait for.
+
+```yaml
+web:
+  backend: deapi
+  deapi:
+    mode: quick   # optional: quick (faster, cheaper) or balanced (deAPI's default)
+```
+
+- **Search** returns ranked links and titles, with the passages most relevant to the query as
+  each result's description (they come with the search at no extra charge). The result also
+  carries `cost_usd` and `request_id` of the deAPI call; a repeat of the same search that Hermes
+  serves from its short-lived cache shows the same values and costs nothing.
+- **Extract** returns each page's text. A page deAPI could not read is not charged and comes back
+  with an `error` naming its `status` and, when deAPI gives one, its `reason` (for example
+  `status: unknown, reason: fetch_failed`). The cost of each call is logged.
+- Nothing is used until you select it: a `DEAPI_API_KEY` set for the other backends does not make
+  deAPI your web backend.
+- Web search is in limited availability; accounts without access get a 404, reported as "not
+  available for this account". deAPI's own limits apply (for example to the number of results)
+  and its refusal is passed through.
+
 ## Errors
 
 Image, video and transcription errors come back with an `error_type`: `auth_error`, `insufficient_balance`,
@@ -215,8 +243,8 @@ before trying again.
 
 ## What this plugin does on your machine
 
-- **Network**: prompts, source images, the text to speak, the recordings to transcribe and the
-  API key go to `api.deapi.ai` only. Image URLs you pass as sources are downloaded by the plugin
+- **Network**: prompts, source images, the text to speak, the recordings to transcribe, web
+  search queries, the URLs to read and the API key go to `api.deapi.ai` only. Image URLs you pass as sources are downloaded by the plugin
   through Hermes's SSRF-guarded client, because deAPI takes source images as uploads. Result
   files are downloaded from deAPI's result URLs without the key.
 - **Reads**: local image files you pass as sources (a file is read in full only when its header
@@ -229,7 +257,8 @@ before trying again.
   put in error messages.
 - **Cost**: every generation, every spoken reply and every transcription is billed to your deAPI
   account. With `tts.provider: deapi` each spoken reply is a paid request; with
-  `stt.provider: deapi`, each voice message is.
+  `stt.provider: deapi`, each voice message is; with `web.backend: deapi`, each web search and
+  each page read.
 - No telemetry, shell commands, background processes, extra Python dependencies or
   self-updating code.
 

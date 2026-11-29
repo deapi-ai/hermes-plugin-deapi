@@ -2,7 +2,8 @@
 
 Almost every generation on deAPI is an asynchronous job: ``POST`` the task → ``request_id`` →
 poll ``GET /jobs/{request_id}`` until ``done`` (``result_url``) or ``error``. Synchronous
-transcription is the exception: its result is in the response to the ``POST`` (:func:`post_sync`).
+transcription and web search are the exceptions: their result is in the response to the ``POST``
+(:func:`post_sync`, :func:`post_json`).
 Nothing here logs or returns the API key; error messages are built from response bodies, which
 never echo it.
 """
@@ -131,7 +132,7 @@ def error_from_response(resp: Any, request_id: Optional[str] = None) -> DeapiErr
         return err(f"deAPI rejected the request: {text}", "invalid_request")
     if status == 404:
         return err(f"deAPI returned 404: {text}", "not_found")
-    return err(f"deAPI request failed ({status}): {text}", "api_error")
+    return err(f"deAPI request failed ({status}{f', {code}' if code else ''}): {text}", "api_error")
 
 
 def _never_connected(exc: BaseException) -> bool:
@@ -243,11 +244,13 @@ def fetch_models(key: str, *, force: bool = False) -> list[dict[str, Any]]:
 
 def _post(key: str, path: str, *, json_body: Optional[dict[str, Any]] = None,
           data: Optional[dict[str, str]] = None, files: Optional[list[Any]] = None,
-          label: str = "job") -> Any:
+          label: str = "job", failed_5xx_uncharged: bool = False) -> Any:
     """POST a paid request and return its JSON body.
 
     Only a 429 is retried: deAPI sends it before accepting a request. A 5xx or a connection
     dropped after sending may mean the request was accepted, so it is reported, never resent.
+    ``failed_5xx_uncharged``: the endpoint documents a 5xx as a call that failed and was not
+    charged (web search), so it is reported with deAPI's own message instead.
     """
     url = f"{API_BASE}{path}"
     for attempt in range(SUBMIT_429_RETRIES + 1):
@@ -273,6 +276,8 @@ def _post(key: str, path: str, *, json_body: Optional[dict[str, Any]] = None,
             if kind not in ("daily", "ip-not-allowed") and wait <= MAX_RETRY_AFTER_S:
                 _sleep(wait)
                 continue
+        if resp.status_code >= 500 and failed_5xx_uncharged:
+            raise error_from_response(resp)
         if resp.status_code >= 500:
             raise DeapiError(
                 f"deAPI returned {resp.status_code} while submitting; the {label} may have been accepted. "
@@ -293,6 +298,16 @@ def submit(key: str, path: str, *, json_body: Optional[dict[str, Any]] = None,
     if not isinstance(request_id, str) or not _REQUEST_ID.match(request_id):
         raise DeapiError("deAPI accepted the request but returned no request_id.", "invalid_response")
     return request_id
+
+
+def post_json(key: str, path: str, body: dict[str, Any], *, label: str = "request") -> dict[str, Any]:
+    """POST a paid JSON request to an endpoint that answers with a bare body (web search and
+    contents; no ``data`` wrapper) and return that body. Retries and errors as in :func:`_post`;
+    a 5xx there is a failed, uncharged call."""
+    body_out = _post(key, path, json_body=body, label=label, failed_5xx_uncharged=True)
+    if not isinstance(body_out, dict):
+        raise DeapiError(f"deAPI answered the {label} without a result.", "invalid_response")
+    return body_out
 
 
 def post_sync(key: str, path: str, *, data: Optional[dict[str, str]] = None,

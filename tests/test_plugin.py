@@ -4,12 +4,12 @@ from __future__ import annotations
 
 from conftest import (
     CATALOG, FakeResponse, catalog_page, client, image_provider, plugin, speech_provider, stt_provider,
-    video_provider)
+    video_provider, web_provider)
 
 
 class FakeCtx:
     def __init__(self) -> None:
-        self.images, self.videos, self.speech, self.stt = [], [], [], []
+        self.images, self.videos, self.speech, self.stt, self.web = [], [], [], [], []
 
     def register_image_gen_provider(self, provider) -> None:
         self.images.append(provider)
@@ -23,20 +23,24 @@ class FakeCtx:
     def register_transcription_provider(self, provider) -> None:
         self.stt.append(provider)
 
+    def register_web_search_provider(self, provider) -> None:
+        self.web.append(provider)
+
 
 def all_providers():
     return (image_provider.DeapiImageGenProvider(), video_provider.DeapiVideoGenProvider(),
             speech_provider.DeapiTTSProvider(), stt_provider.DeapiTranscriptionProvider())
 
 
-def test_register_registers_all_four_backends():
+def test_register_registers_all_five_backends():
     ctx = FakeCtx()
     plugin.register(ctx)
     assert [type(p).__name__ for p in ctx.images] == ["DeapiImageGenProvider"]
     assert [type(p).__name__ for p in ctx.videos] == ["DeapiVideoGenProvider"]
     assert [type(p).__name__ for p in ctx.speech] == ["DeapiTTSProvider"]
     assert [type(p).__name__ for p in ctx.stt] == ["DeapiTranscriptionProvider"]
-    providers = ctx.images + ctx.videos + ctx.speech + ctx.stt
+    assert [type(p).__name__ for p in ctx.web] == ["DeapiWebProvider"]
+    providers = ctx.images + ctx.videos + ctx.speech + ctx.stt + ctx.web
     assert {p.name for p in providers} == {"deapi"}
     assert {p.display_name for p in providers} == {"deAPI"}
 
@@ -44,7 +48,9 @@ def test_register_registers_all_four_backends():
 def test_providers_subclass_the_hermes_abcs():
     from agent.transcription_provider import TranscriptionProvider
     from agent.tts_provider import TTSProvider
+    from agent.web_search_provider import WebSearchProvider
     assert isinstance(speech_provider.DeapiTTSProvider(), TTSProvider)
+    assert isinstance(web_provider.DeapiWebProvider(), WebSearchProvider)
     assert isinstance(stt_provider.DeapiTranscriptionProvider(), TranscriptionProvider)
 
 
