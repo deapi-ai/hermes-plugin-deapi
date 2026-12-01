@@ -53,10 +53,10 @@ def test_no_language_means_auto_detect(http, provider, voice_note):
         assert result["success"] and "lang" not in http.posts()[0]["data"] and "language" not in result
 
 
-def test_plain_text_result_from_whisper_v3(http, provider, voice_note):
+def test_plain_text_result_is_taken_as_is(http, provider, voice_note):
     ok_routes(http, final=job("done", result="Plain transcript.\n", result_url=None))
-    result = provider.transcribe(voice_note, model="WhisperLargeV3")
-    assert result["transcript"] == "Plain transcript." and result["model"] == "WhisperLargeV3"
+    result = provider.transcribe(voice_note)
+    assert result["transcript"] == "Plain transcript." and result["model"] == "WhisperLargeV3Ct2"
 
 
 def test_result_url_is_downloaded_when_not_inline(http, downloads, provider, voice_note):
@@ -76,9 +76,9 @@ def test_silence_is_an_empty_success(http, provider, voice_note):
 
 def test_config_model_and_foreign_model_note(http, provider, voice_note, config):
     ok_routes(http)
-    config({"stt": {"deapi": {"model": "WhisperLargeV3"}}})
-    assert provider.default_model() == "WhisperLargeV3"
-    assert provider.transcribe(voice_note)["model"] == "WhisperLargeV3"
+    config({"stt": {"deapi": {"model": "WhisperLargeV3Ct2"}}})
+    assert provider.default_model() == "WhisperLargeV3Ct2"
+    assert provider.transcribe(voice_note)["model"] == "WhisperLargeV3Ct2"
     http.calls.clear()
     # Hermes passes stt.deapi.model as ``model``; a model id from another provider falls back.
     config({"stt": {"deapi": {"model": "whisper-1"}}})
@@ -157,7 +157,137 @@ def test_unexpected_exceptions_never_escape(http, provider, voice_note, monkeypa
 def test_picker_rows(http, provider):
     http.add("GET", "/models", catalog_page())
     rows = provider.list_models()
-    assert [r["id"] for r in rows] == ["WhisperLargeV3", "WhisperLargeV3Ct2"]
-    assert "language hint" in rows[1]["strengths"] and "speaker labels" in rows[1]["strengths"]
+    assert [r["id"] for r in rows] == ["WhisperLargeV3Ct2"]
+    assert "language hint" in rows[0]["strengths"] and "speaker labels" in rows[0]["strengths"]
     assert provider.default_model() == "WhisperLargeV3Ct2"
     assert provider.streaming_capable is False
+
+
+# ---------------------------------------------------------------------------- fast (sync) transcription
+
+SYNC_REQUEST_ID = "2fb1dd5e-ea5a-4175-aae9-24e16faaac3f"
+TOO_LONG = ("The audio is 66.0 s long; synchronous transcription takes up to 60 s. "
+            "Use /api/v2/audio/transcriptions for longer audio.")
+
+
+def synced(text: str = " Dzień dobry. ", **extra) -> FakeResponse:
+    return FakeResponse(200, {"data": {"request_id": SYNC_REQUEST_ID, "transcription": text, "duration": 9.528,
+                                       "language": "pl", "price": 0.003812, **extra}})
+
+
+@pytest.fixture(autouse=True)
+def no_sync_memory():
+    stt_provider.clear_sync_state()
+    yield
+    stt_provider.clear_sync_state()
+
+
+@pytest.fixture
+def sync_on(config):
+    config({"stt": {"deapi": {"sync": True}}})
+
+
+def paths(http):
+    return [(c["method"], c["path"]) for c in http.calls]
+
+
+def test_fast_transcription_is_off_by_default(http, provider, voice_note):
+    ok_routes(http)
+    assert provider.transcribe(voice_note)["success"]
+    assert ("POST", "/audio/transcriptions/sync") not in paths(http)
+
+
+def test_fast_transcription_answers_in_one_request(http, provider, voice_note, sync_on):
+    http.add("POST", "/audio/transcriptions/sync", synced())
+    result = provider.transcribe(voice_note, language="en")
+    assert result == {"success": True, "transcript": "Dzień dobry.", "provider": "deapi",
+                      "model": "FluidSpeechPro", "request_id": SYNC_REQUEST_ID, "cost_usd": 0.003812,
+                      "cost_is_estimate": False, "language": "pl"}
+    # No catalog, no job, no polling: one POST.
+    assert paths(http) == [("POST", "/audio/transcriptions/sync")]
+    post = http.posts()[0]
+    assert post["data"] == {"model": "FluidSpeechPro"}
+    assert post["files"] == [("source_file", ("audio.ogg", OGG, "audio/ogg"))]
+    assert post["headers"]["Accept"] == "application/json"
+
+
+def test_fast_transcription_model_and_string_switch(http, provider, voice_note, config):
+    config({"stt": {"deapi": {"sync": "true", "sync_model": "SomeFastModel"}}})
+    http.add("POST", "/audio/transcriptions/sync", synced())
+    result = provider.transcribe(voice_note)
+    assert result["model"] == "SomeFastModel" and http.posts()[0]["data"] == {"model": "SomeFastModel"}
+
+
+def test_silence_from_fast_transcription_is_an_empty_success(http, provider, voice_note, sync_on):
+    http.add("POST", "/audio/transcriptions/sync", synced(""))
+    result = provider.transcribe(voice_note)
+    assert result["success"] is True and result["transcript"] == ""
+
+
+def test_too_long_recording_goes_to_regular_transcription(http, provider, voice_note, sync_on):
+    http.add("POST", "/audio/transcriptions/sync",
+             FakeResponse(422, {"message": TOO_LONG, "errors": {"source_file": [TOO_LONG]}}))
+    ok_routes(http)
+    result = provider.transcribe(voice_note)
+    assert result["success"] is True and result["model"] == "WhisperLargeV3Ct2"
+    assert result["transcript"] == "Hello from a voice note."
+    # deAPI's own message, which states the current limit, and the fallback.
+    assert TOO_LONG in result["note"] and "used regular transcription" in result["note"]
+    assert paths(http)[0] == ("POST", "/audio/transcriptions/sync")
+    assert ("POST", "/audio/transcriptions") in paths(http)
+    # The same upload goes to both endpoints.
+    assert http.posts()[0]["files"] == http.posts()[1]["files"]
+    # A recording turned down says nothing about the next one: fast transcription is tried again.
+    http.calls.clear()
+    provider.transcribe(voice_note)
+    assert paths(http)[0] == ("POST", "/audio/transcriptions/sync")
+
+
+@pytest.mark.parametrize("refusal", [
+    FakeResponse(404, {"message": "Not Found"}),
+    FakeResponse(422, {"message": "This model is not available on your plan.",
+                       "errors": {"model": ["This model is not available on your plan."]}}),
+], ids=["404", "422-model"])
+def test_no_access_falls_back_and_is_remembered(http, provider, voice_note, sync_on, monkeypatch, refusal):
+    now = [1000.0]
+    monkeypatch.setattr(stt_provider.client, "_clock", lambda: now[0])
+    http.add("POST", "/audio/transcriptions/sync", refusal)
+    ok_routes(http)
+    result = provider.transcribe(voice_note, language="en")
+    assert result["success"] is True and result["model"] == "WhisperLargeV3Ct2" and result["language"] == "en"
+    assert "not available for this request (HTTP 404 / 422 on model)" in result["note"]
+    assert "used regular transcription" in result["note"]
+
+    # The next recordings skip it...
+    http.calls.clear()
+    assert "note" not in provider.transcribe(voice_note)
+    assert ("POST", "/audio/transcriptions/sync") not in paths(http)
+
+    # ...until the account is asked again.
+    now[0] += stt_provider.SYNC_UNAVAILABLE_TTL_S
+    http.calls.clear()
+    provider.transcribe(voice_note)
+    assert paths(http)[0] == ("POST", "/audio/transcriptions/sync")
+
+
+@pytest.mark.parametrize("refusal, error_type", [
+    (FakeResponse(422, {"message": "Not enough balance.", "code": "insufficient_balance",
+                        "errors": {"balance": ["Not enough balance."]}}), "insufficient_balance"),
+    (FakeResponse(401, {"message": "Unauthenticated."}), "auth_error"),
+    (FakeResponse(500, {"message": "Server Error"}), "unknown_state"),
+], ids=["balance", "auth", "5xx"])
+def test_other_refusals_are_reported_not_retried(http, provider, voice_note, sync_on, refusal, error_type):
+    http.add("POST", "/audio/transcriptions/sync", refusal)
+    result = provider.transcribe(voice_note)
+    assert result["success"] is False and result["error_type"] == error_type
+    assert result["model"] == "FluidSpeechPro"
+    # Nothing else is sent: a second transcription could be billed twice.
+    assert paths(http) == [("POST", "/audio/transcriptions/sync")]
+    if error_type == "unknown_state":
+        assert "the transcription may have been accepted" in result["error"]
+
+
+def test_an_answer_without_a_transcript_is_an_error(http, provider, voice_note, sync_on):
+    http.add("POST", "/audio/transcriptions/sync", FakeResponse(200, {"data": {"request_id": SYNC_REQUEST_ID}}))
+    result = provider.transcribe(voice_note)
+    assert result["success"] is False and result["error_type"] == "invalid_response"

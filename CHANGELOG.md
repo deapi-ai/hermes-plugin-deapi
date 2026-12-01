@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.5.0
+
+- `web_search` and `web_extract` backend (`web.backend: deapi`, or `web.search_backend` /
+  `web.extract_backend`): web search on `POST /api/v2/web/search`, with each result's most
+  relevant passages as its description, and page text on `POST /api/v2/web/contents`. Both are
+  synchronous. Search results carry deAPI's `cost_usd` and `request_id`; a page deAPI could not
+  read keeps its `status` and `reason` (such as `fetch_failed`) in the error, and is not charged.
+  Used only when selected: the key alone does not make deAPI the web backend. Web search is in
+  limited availability; accounts without access get a 404, reported as not available for the
+  account. Only a 429 is retried, and a search whose result count deAPI refuses (a 422 on
+  `limit`, not charged) is sent once more without it; a failed call (5xx) is reported with
+  deAPI's own message and code. `web.deapi.mode` picks `quick` or `balanced`.
+- Fast transcription for short voice messages (`stt.deapi.sync: true`, off by default): the
+  speech-to-text backend first sends a recording to `POST /api/v2/audio/transcriptions/sync`
+  (`FluidSpeechPro`, or `stt.deapi.sync_model`) and gets the text in the response, with no job to
+  poll. When deAPI turns a recording down as too long or too large, or answers a 404 or a 422 on
+  `model` (fast transcription not available for the request), the recording falls back to the
+  regular transcription with the same upload and a `note`; after a 404 / 422 on `model` fast
+  transcription is skipped for that key for an hour. Other errors are reported and never retried
+  on the other endpoint, so a recording is not billed twice. The limits are deAPI's and are not
+  checked or quoted by the plugin.
+- The README, comments and tests no longer name Whisper Large V3, which deAPI has retired; the
+  default transcription model stays Whisper Large V3 CT2.
+
 ## deapi-provider 1.0.0
 
 New plugin in `deapi-provider/`, listed separately from `deapi`: deAPI as a Hermes model provider

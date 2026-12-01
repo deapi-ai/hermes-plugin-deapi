@@ -5,7 +5,7 @@ Image, video, speech and transcription backends for
 inference API for open models (FLUX.2 Klein, Z-Image, Qwen Image Edit, LTX-2.5, Kokoro, Whisper,
 …) plus partner-served ones.
 
-One plugin, four backends, all named `deapi`:
+One plugin, five backends, all named `deapi`:
 
 | Hermes tool | What it does | deAPI endpoint |
 |---|---|---|
@@ -14,12 +14,15 @@ One plugin, four backends, all named `deapi`:
 | `video_generate` | text-to-video | `POST /api/v2/videos/generations` |
 | `video_generate` with `image_url` | image-to-video (the image is the first frame) | `POST /api/v2/videos/animations` |
 | `text_to_speech` (`tts.provider: deapi`) | speech with preset voices | `POST /api/v2/audio/speech` |
-| speech-to-text (`stt.provider: deapi`) | transcription of voice messages and voice mode | `POST /api/v2/audio/transcriptions` |
+| `web_search` (`web.backend: deapi`) | web search | `POST /api/v2/web/search` |
+| `web_extract` (`web.backend: deapi`) | page contents | `POST /api/v2/web/contents` |
+| speech-to-text (`stt.provider: deapi`) | transcription of voice messages and voice mode | `POST /api/v2/audio/transcriptions` (fast transcription, opt-in: `POST /api/v2/audio/transcriptions/sync`) |
 
 Every deAPI generation is an asynchronous job: the plugin submits it, polls
 `GET /api/v2/jobs/{request_id}` until it is done, then saves the result: images and videos under
 `$HERMES_HOME/cache/generated/` with Hermes's own helpers (result URLs expire), speech to the
-file Hermes asks for. A transcript comes back inside the job.
+file Hermes asks for. A transcript comes back inside the job, or, with fast transcription
+switched on, in the response itself.
 
 deAPI's chat models (DeepSeek, Qwen, Kimi, GLM, Seed, GPT-6 Luna, Hunyuan) are a separate plugin
 in this repository, [`deapi-provider`](deapi-provider/README.md): a Hermes model provider on
@@ -140,8 +143,7 @@ Streaming speech (sentence-by-sentence PCM) is not offered: deAPI returns a fini
 ## Transcription (speech-to-text)
 
 With `stt.provider: deapi`, Hermes sends voice messages and voice-mode recordings to deAPI and
-gets the text back. The default model is Whisper Large V3 CT2, which follows the language hint;
-Whisper Large V3 auto-detects the language and ignores the hint.
+gets the text back. The default model is Whisper Large V3 CT2, which follows the language hint.
 
 - **Language**: `stt.deapi.language`, else `stt.language` (`en`, `pl`, `en-US` → `en`). Without
   one, deAPI detects the language.
@@ -157,7 +159,27 @@ stt:
     model: WhisperLargeV3Ct2  # optional (default)
     language: pl              # optional
     timeout: 300              # optional, seconds to wait for a job (default 300)
+    sync: true                # optional: fast transcription for short clips first (default off)
 ```
+
+### Fast transcription for short voice messages
+
+With `stt.deapi.sync: true`, each recording first goes to deAPI's fast transcription for short
+audio clips (currently up to 60 s; see the [deAPI docs](https://docs.deapi.ai)): one request,
+no job to wait for, the text in the response. It suits voice notes and spoken commands. The
+model (`FluidSpeechPro`, or `stt.deapi.sync_model`) detects the language itself, so the
+language hint is not used there.
+
+Anything fast transcription does not take falls back to the regular transcription above, with
+the same upload and a `note` saying why:
+
+- a recording deAPI turns down (too long or too large; deAPI's message states its current
+  limit). The next recording tries fast transcription again;
+- fast transcription not available for the request (a 404 or a 422 on `model`). The plugin
+  then skips it for that key for an hour.
+
+Other errors (balance, key, rate limit, a dropped connection) are reported as they are and not
+retried on the regular transcription, so a recording is never billed twice.
 
 Live dictation (`stt.streaming`) is not offered; recordings are transcribed as files.
 
@@ -179,6 +201,34 @@ defaults. The plugin derives every request from the selected model's card:
 Successful results include `request_id`, the size used, and `cost_usd` (with
 `cost_is_estimate`) as reported by deAPI for that job.
 
+## Web search and page contents
+
+With `web.backend: deapi` (or `web.search_backend` / `web.extract_backend` for one of the two),
+Hermes's `web_search` and `web_extract` go to deAPI. Both are synchronous: the results are in
+the response, with no job to wait for.
+
+```yaml
+web:
+  backend: deapi
+  deapi:
+    mode: quick   # optional: quick (faster, cheaper) or balanced (deAPI's default)
+```
+
+- **Search** returns ranked links and titles, with the passages most relevant to the query as
+  each result's description (they come with the search at no extra charge). The result also
+  carries `cost_usd` and `request_id` of the deAPI call; a repeat of the same search that Hermes
+  serves from its short-lived cache shows the same values and costs nothing.
+- **Extract** returns each page's text. A page deAPI could not read is not charged and comes back
+  with an `error` naming its `status` and, when deAPI gives one, its `reason` (for example
+  `status: unknown, reason: fetch_failed`). The cost of each call is logged.
+- Nothing is used until you select it: a `DEAPI_API_KEY` set for the other backends does not make
+  deAPI your web backend.
+- Web search is in limited availability; accounts without access get a 404, reported as "not
+  available for this account". deAPI's own limits apply and its refusals are passed through,
+  with one exception: Hermes rounds the number of results it asks for up (10, 20, 50, 100), so
+  when deAPI refuses that number the search is sent once more without it and deAPI returns its
+  default number of results. A refused call is not charged.
+
 ## Errors
 
 Image, video and transcription errors come back with an `error_type`: `auth_error`, `insufficient_balance`,
@@ -194,8 +244,8 @@ before trying again.
 
 ## What this plugin does on your machine
 
-- **Network**: prompts, source images, the text to speak, the recordings to transcribe and the
-  API key go to `api.deapi.ai` only. Image URLs you pass as sources are downloaded by the plugin
+- **Network**: prompts, source images, the text to speak, the recordings to transcribe, web
+  search queries, the URLs to read and the API key go to `api.deapi.ai` only. Image URLs you pass as sources are downloaded by the plugin
   through Hermes's SSRF-guarded client, because deAPI takes source images as uploads. Result
   files are downloaded from deAPI's result URLs without the key.
 - **Reads**: local image files you pass as sources (a file is read in full only when its header
@@ -208,7 +258,8 @@ before trying again.
   put in error messages.
 - **Cost**: every generation, every spoken reply and every transcription is billed to your deAPI
   account. With `tts.provider: deapi` each spoken reply is a paid request; with
-  `stt.provider: deapi`, each voice message is.
+  `stt.provider: deapi`, each voice message is; with `web.backend: deapi`, each web search and
+  each page read.
 - No telemetry, shell commands, background processes, extra Python dependencies or
   self-updating code.
 
