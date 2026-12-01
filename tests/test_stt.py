@@ -255,7 +255,8 @@ def test_no_access_falls_back_and_is_remembered(http, provider, voice_note, sync
     ok_routes(http)
     result = provider.transcribe(voice_note, language="en")
     assert result["success"] is True and result["model"] == "WhisperLargeV3Ct2" and result["language"] == "en"
-    assert "not available for this deAPI account" in result["note"]
+    assert "not available for this request (HTTP 404 / 422 on model)" in result["note"]
+    assert "used regular transcription" in result["note"]
 
     # The next recordings skip it...
     http.calls.clear()

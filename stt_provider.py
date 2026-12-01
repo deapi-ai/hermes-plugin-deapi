@@ -9,8 +9,9 @@ the job (``return_result_in_response``).
 With ``stt.deapi.sync: true`` a recording first goes to fast transcription for short audio
 clips (``POST /api/v2/audio/transcriptions/sync``): no job, the text is in the response. Its
 limits are deAPI's and may change, so none is checked here. When deAPI turns the recording
-down (too long or too large: a 422 on ``source_file``) or the account has no access to it (a
-404, or a 422 on ``model``), the same recording goes through the regular transcription above.
+down (too long or too large: a 422 on ``source_file``) or fast transcription is not available
+for the request (a 404, or a 422 on ``model``), the same recording goes through the regular
+transcription above.
 """
 
 from __future__ import annotations
@@ -34,7 +35,7 @@ INFERENCE_TYPE = "audio_file2text"
 DEFAULT_TIMEOUT_S = 300.0
 SYNC_PATH = "/audio/transcriptions/sync"
 DEFAULT_SYNC_MODEL = "FluidSpeechPro"
-# After a 404 / 422 on ``model`` the account has no fast transcription: skip it for this long
+# After a 404 / 422 on ``model`` fast transcription is not available for the key: skip it for this long
 # instead of spending a request on every voice message.
 SYNC_UNAVAILABLE_TTL_S = 3600.0
 MAX_AUDIO_BYTES = 20 * 1024 * 1024  # deAPI's upload cap for audio files
@@ -71,7 +72,7 @@ def _mark_sync_unavailable(key: str) -> None:
 
 def sync_fallback(exc: "client.DeapiError") -> Optional[str]:
     """Why fast transcription's refusal sends the recording to regular transcription, or None when
-    it does not: ``"unavailable"`` (no access for this account) or ``"declined"`` (the recording)."""
+    it does not: ``"unavailable"`` (not available for the request) or ``"declined"`` (the recording)."""
     if exc.status == 404 or (exc.status == 422 and "model" in exc.fields):
         return "unavailable"
     if exc.status == 422 and "source_file" in exc.fields:
@@ -210,8 +211,8 @@ class DeapiTranscriptionProvider(TranscriptionProvider):
                         raise
                     if reason == "unavailable":
                         _mark_sync_unavailable(key)
-                        sync_note = ("fast transcription is not available for this deAPI account; "
-                                     "used regular transcription")
+                        sync_note = ("fast transcription is not available for this request "
+                                     "(HTTP 404 / 422 on model); used regular transcription")
                     else:
                         sync_note = (f"fast transcription did not take this recording ({exc}); "
                                      "used regular transcription")

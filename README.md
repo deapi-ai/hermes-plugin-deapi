@@ -175,9 +175,8 @@ the same upload and a `note` saying why:
 
 - a recording deAPI turns down (too long or too large; deAPI's message states its current
   limit). The next recording tries fast transcription again;
-- an account without access to it. Synchronous transcription is in limited availability;
-  accounts without access get a 404 or a 422 on `model`. The plugin then skips it for that key
-  for an hour.
+- fast transcription not available for the request (a 404 or a 422 on `model`). The plugin
+  then skips it for that key for an hour.
 
 Other errors (balance, key, rate limit, a dropped connection) are reported as they are and not
 retried on the regular transcription, so a recording is never billed twice.

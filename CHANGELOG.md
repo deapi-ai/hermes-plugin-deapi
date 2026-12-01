@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.0
 
 - `web_search` and `web_extract` backend (`web.backend: deapi`, or `web.search_backend` /
   `web.extract_backend`): web search on `POST /api/v2/web/search`, with each result's most
@@ -15,10 +15,12 @@
 - Fast transcription for short voice messages (`stt.deapi.sync: true`, off by default): the
   speech-to-text backend first sends a recording to `POST /api/v2/audio/transcriptions/sync`
   (`FluidSpeechPro`, or `stt.deapi.sync_model`) and gets the text in the response, with no job to
-  poll. A recording deAPI turns down as too long or too large, or an account without access to
-  it (a 404, or a 422 on `model`; synchronous transcription is in limited availability), falls
-  back to the regular transcription with the same upload and a `note`. No access is remembered
-  per key for an hour. The limits are deAPI's and are not checked or quoted by the plugin.
+  poll. When deAPI turns a recording down as too long or too large, or answers a 404 or a 422 on
+  `model` (fast transcription not available for the request), the recording falls back to the
+  regular transcription with the same upload and a `note`; after a 404 / 422 on `model` fast
+  transcription is skipped for that key for an hour. Other errors are reported and never retried
+  on the other endpoint, so a recording is not billed twice. The limits are deAPI's and are not
+  checked or quoted by the plugin.
 - The README, comments and tests no longer name Whisper Large V3, which deAPI has retired; the
   default transcription model stays Whisper Large V3 CT2.
 

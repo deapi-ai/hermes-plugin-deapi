@@ -31,7 +31,7 @@ KEY_ENV = "DEAPI_API_KEY"
 KEY_URL = "https://app.deapi.ai/settings/api-keys"
 BILLING_URL = "https://app.deapi.ai/billing"
 DASHBOARD_URL = "https://app.deapi.ai/dashboard"
-USER_AGENT = "hermes-plugin-deapi/0.4.0"
+USER_AGENT = "hermes-plugin-deapi/0.5.0"
 
 HTTP_TIMEOUT = (10, 60)  # (connect, read) for submits; deAPI answers a submit in well under a second
 POLL_HTTP_TIMEOUT = (10, 30)

@@ -1,5 +1,5 @@
 name: deapi
-version: 0.4.0
+version: 0.5.0
 description: "deAPI backends for image_generate, video_generate, text_to_speech, speech-to-text, web_search and web_extract: text-to-image, image editing, text-to-video, image-to-video, preset-voice speech, transcription, web search and page contents on deAPI's native API, with models from the key's live catalog."
 author: deAPI
 kind: backend
