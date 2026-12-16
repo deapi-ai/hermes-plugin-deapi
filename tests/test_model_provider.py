@@ -76,7 +76,7 @@ def test_capabilities_are_declared_for_every_listed_model():
         assert context >= 64_000
         assert mp.deapi.get_model_context_length(model_id) == context
         assert mp.deapi.supported_reasoning_efforts(model_id) == levels
-    assert caps["glm-5.3"]["supports_vision"] is False and caps["hy3"]["supports_vision"] is False
+    assert caps["glm-5.3"]["supports_vision"] is False and caps["glm-5.4"]["supports_vision"] is False
     assert mp.deapi.get_model_context_length("Flux1schnell") is None
     assert mp.deapi.supported_reasoning_efforts("unknown") is None
 
@@ -190,10 +190,10 @@ def test_hermes_transport_sends_the_clamped_effort_at_the_top_level(model, confi
     assert "reasoning" not in (kwargs.get("extra_body") or {})
 
 
-def test_picker_rows_are_the_thirteen_models_merged_with_the_live_list():
+def test_picker_rows_are_the_twenty_one_models_merged_with_the_live_list():
     from hermes_cli.models import merge_profile_catalog
 
-    # Hermes merges the curated fallback list with the live one, so the picker always offers all 13.
+    # Hermes merges the curated fallback list with the live one, so the picker always offers all 21.
     assert merge_profile_catalog("deapi", mp.deapi, ["glm-5.3", "deepseek-v4.1-flash"]) == list(mp.MODELS)
     assert list(merge_profile_catalog("deapi", mp.deapi, None)) == list(mp.MODELS)
 

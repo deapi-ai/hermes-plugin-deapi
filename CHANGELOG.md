@@ -1,5 +1,14 @@
 # Changelog
 
+## deapi-provider 1.1.0
+
+- Nine new chat models in the picker: `hy4-flash`, `hy4`, `deepseek-v4.1-flash-1017`, `qwen4-max`,
+  `kimi-k3.1-pro`, `minimax-m4`, `minimax-m3.1-flash`, `mimo-v2.6-flash` and `glm-5.4` (21 in all),
+  each with its context window, image input and reasoning levels.
+- `hy3` is dropped from the picker: deAPI retires it on 30 December 2026. Use `hy4-flash`.
+
+The `deapi` plugin at the repository root is unchanged (0.5.0).
+
 ## 0.5.0
 
 - `web_search` and `web_extract` backend (`web.backend: deapi`, or `web.search_backend` /

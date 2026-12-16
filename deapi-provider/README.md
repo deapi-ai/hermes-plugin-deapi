@@ -41,7 +41,7 @@ Hermes reads `DEAPI_API_KEY` and sends requests to `https://oai.deapi.ai/v1`.
 hermes chat --provider deapi -m deepseek-v4.1-flash
 ```
 
-The picker offers the 13 chat models below. deAPI's model list also holds its image, speech and
+The picker offers the 21 chat models below. deAPI's model list also holds its image, speech and
 transcription models; they stay out of the picker.
 
 | Model | Context window | Image input |
@@ -50,15 +50,26 @@ transcription models; they stay out of the picker.
 | `qwen3.8-flash` | 1,000,000 | Yes |
 | `kimi-k3` | 1,000,000 | Yes |
 | `qwen3.8-max` | 1,000,000 | Yes |
+| `hy4-flash` | 1,000,000 | Yes |
+| `hy4` | 1,000,000 | Yes |
+| `deepseek-v4.1-flash-1017` | 1,000,000 | Yes |
+| `qwen4-max` | 1,000,000 | Yes |
+| `kimi-k3.1-pro` | 1,048,576 | Yes |
+| `minimax-m4` | 1,048,576 | Yes |
+| `minimax-m3.1-flash` | 1,048,576 | Yes |
+| `mimo-v2.6-flash` | 1,050,000 | Yes |
 | `glm-5.3` | 1,000,000 | No |
 | `glm-5.3-flash` | 1,048,576 | Yes |
+| `glm-5.4` | 1,048,576 | No |
 | `gpt-6-luna` | 1,050,000 | Yes |
 | `seed-2.1-turbo` | 262,144 | Yes |
 | `seed-2.0-pro` | 262,144 | Yes |
 | `seed-2.0-lite` | 262,144 | Yes |
 | `seed-2.0-mini` | 262,144 | Yes |
-| `hy3` | 262,144 | No |
 | `deepseek-v4.1-flash:economy` | 1,048,576 | Yes |
+
+`hy3` is no longer in the picker: deAPI retires it on 30 December 2026 (it then answers
+`410 model_retired`). Use `hy4-flash` instead.
 
 DeepSeek V4.1 Flash is the default and also runs Hermes's background tasks (compression,
 summaries). `deepseek-v4.1-flash:economy` is the same model on a cheaper, slower route. Prices per
@@ -73,7 +84,9 @@ The plugin sends the top-level `reasoning_effort`: unset stays omitted (the mode
 applies) and off sends `none`. With reasoning on, a level a model does not take becomes the nearest
 weaker one it does, or its weakest when none is weaker, and never `none`: Hermes's `ultra` becomes
 `max`, and `minimal` becomes `low` on `gpt-6-luna`, which has no `minimal`. `glm-5.3` always thinks
-and takes only `low`, `high` and `max`, so off sends `low` there. On Hermes releases that support
+and takes only `low`, `high` and `max`, so off sends `low` there. `glm-5.4`, `minimax-m4`,
+`minimax-m3.1-flash` and `mimo-v2.6-flash` do not take `none`, so off sends `minimal` there;
+`kimi-k3.1-pro` takes `none` but keeps thinking. On Hermes releases that support
 it, the effort step of `hermes model` offers only the levels of the chosen model. Reasoning tokens
 are billed as output.
 
