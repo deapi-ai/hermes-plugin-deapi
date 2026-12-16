@@ -3,7 +3,7 @@
 deAPI serves open-source chat models through an OpenAI-compatible API at https://oai.deapi.ai/v1.
 What this plugin adds over pointing a custom endpoint there:
 
-* The picker offers the 13 chat models below. deAPI's model list also carries its image, speech
+* The picker offers the 21 chat models below. deAPI's model list also carries its image, speech
   and transcription models; they stay out. A new chat model is added here after it passes a chat
   check through Hermes, not because it appears in the list.
 * Context window, tool support, reasoning and image input are declared for each model, so Hermes
@@ -37,23 +37,36 @@ ALL_EFFORTS = ("none", "minimal", "low", "medium", "high", "xhigh", "max")
 NO_MINIMAL = ("none", "low", "medium", "high", "xhigh", "max")
 # glm-5.3 always thinks; it takes only these three levels.
 THINKING_ONLY = ("low", "high", "max")
+# glm-5.4, minimax-m3.1-flash, mimo-v2.6-flash and minimax-m4 take every level except none.
+NO_NONE = ("minimal", "low", "medium", "high", "xhigh", "max")
+# kimi-k3.1-pro takes none, minimal, low, high and max (no medium, no xhigh).
+KIMI_EFFORTS = ("none", "minimal", "low", "high", "max")
 
 # Models offered in the picker: id -> (context window in tokens, accepts image input, effort levels).
-# From deAPI's authenticated /v1/models and its OpenAI-compatibility docs on 2026-11-20. Order sets
-# the picker order and the fallback default.
+# From deAPI's authenticated /v1/models and its OpenAI-compatibility docs on 2026-11-20; the nine models
+# added in December 2026 from /v1/models on 2026-12-16. Order sets the picker order and the fallback
+# default.
 MODELS: dict[str, tuple[int, bool, tuple[str, ...]]] = {
     "deepseek-v4.1-flash": (1_000_000, True, ALL_EFFORTS),
     "qwen3.8-flash": (1_000_000, True, ALL_EFFORTS),
     "kimi-k3": (1_000_000, True, ALL_EFFORTS),
     "qwen3.8-max": (1_000_000, True, ALL_EFFORTS),
+    "hy4-flash": (1_000_000, True, ALL_EFFORTS),
+    "hy4": (1_000_000, True, ALL_EFFORTS),
+    "deepseek-v4.1-flash-1017": (1_000_000, True, ALL_EFFORTS),
+    "qwen4-max": (1_000_000, True, ALL_EFFORTS),
+    "kimi-k3.1-pro": (1_048_576, True, KIMI_EFFORTS),
+    "minimax-m4": (1_048_576, True, NO_NONE),
+    "minimax-m3.1-flash": (1_048_576, True, NO_NONE),
+    "mimo-v2.6-flash": (1_050_000, True, NO_NONE),
     "glm-5.3": (1_000_000, False, THINKING_ONLY),
     "glm-5.3-flash": (1_048_576, True, ALL_EFFORTS),
+    "glm-5.4": (1_048_576, False, NO_NONE),
     "gpt-6-luna": (1_050_000, True, NO_MINIMAL),
     "seed-2.1-turbo": (262_144, True, ALL_EFFORTS),
     "seed-2.0-pro": (262_144, True, ALL_EFFORTS),
     "seed-2.0-lite": (262_144, True, ALL_EFFORTS),
     "seed-2.0-mini": (262_144, True, ALL_EFFORTS),
-    "hy3": (262_144, False, ALL_EFFORTS),
     "deepseek-v4.1-flash:economy": (1_048_576, True, ALL_EFFORTS),
 }
 
